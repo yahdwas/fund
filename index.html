@@ -752,6 +752,14 @@ body.rz-active{cursor:col-resize;user-select:none}
 /* ===== v1.1.2: الشعار ===== */
 .bmark{background:linear-gradient(140deg,#E9C766,#C99A2E)!important;padding:0!important;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
 .bmark .logo-svg{width:84%;height:84%;display:block}
+
+/* ===== v1.1.3: اختيار أكثر من بند ===== */
+.qp-multi input{accent-color:var(--primary);width:16px;height:16px;flex-shrink:0;margin:0}
+.qp-dup{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--warning-soft);color:var(--text);font-size:13px;line-height:1.6;border:1px solid color-mix(in srgb,var(--warning) 35%,transparent)}
+.qp-item.paid-in{opacity:.75}
+.qp-item em.ok-tag{font-style:normal;margin-inline-start:6px}
+.qp-plist{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.qp-plist li{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--border);padding:2px 0}
 </style>
 </head>
 <body>
@@ -760,6 +768,7 @@ body.rz-active{cursor:col-resize;user-select:none}
 "use strict";
 /* سجل التحديثات: أضف النسخة الجديدة فوق، ورقم النسخة يتحدّث منها تلقائياً */
 var CHANGELOG = [
+  {v:"1.1.3", d:"2026-12-10", items:["تسجيل الدفعة: تقدر تختار أكثر من بند مرة وحدة (مثل دعم 6 أشهر مقدم)، ولو تركت المبلغ فاضي يُسجَّل مبلغ كل بند", "الإدارة: إضافة دعم شهري يتكرر لعدد أشهر تختاره (بند لكل شهر)", "البنود اللي تاريخها ما جا للحين تطلع «لم يحن» وما تنحسب تأخير", "تنبيه فوري لو اخترت عضو مسجّل من قبل في البند، عشان ما تنضاف الدفعة مرتين"]},
   {v:"1.1.2", d:"2026-10-06", items:["شعار جديد: نخلة وسيفين بالأسود على خلفية ذهبية، في القائمة وشاشة الدخول وأيقونة المتصفح"]},
   {v:"1.1.1", d:"2026-10-06", items:["التبرع والدعم الفردي صار يطلع فيه اسم الداعم: في تقرير الإيرادات، ولوحة المؤشرات، وقائمة البنود في الإدارة"]},
   {v:"1.1.0", d:"2026-10-06", items:["الإدارة: قسم واحد «البنود والدفعات» تضيف منه الدعم على الكل والدعم الفردي وحالات القبر، مع اليوم والشهر والسنة الهجرية", "كل البنود تطلع مرتبة حسب السنة ثم الشهر، والدفعة الرئيسية (محرم ورجب) معها", "انشالت الأقسام المتفرقة القديمة (الدعم، البنود الخاصة، الدعم الفردي، إغلاق وفتح البنود، السنوات)", "إضافة الدعم الجديد صارت من الإدارة بس، وحالات القبر كذلك"]},
@@ -947,12 +956,13 @@ function dueItems(state, memberId, withFuture){
   });
   (state.campaigns||[]).filter(function(c){ return !c.closed && inYear(c.date, vy); }).forEach(function(c){
     var h = hijriParts(c.date), cp = campaignPaid(state, memberId, c.id);
+    var cf = (c.date||"") > todayISO();
     items.push({kind:"campaign", campaignId:c.id, year:h.year, inst:0, label:c.name, sort:(h.year||0)*12 + ((h.month||1)-1) + 0.5,
-      due:c.amount, paid:cp, open: cp < c.amount, future:false});
+      due:c.amount, paid:cp, open: !cf && cp < c.amount, future:cf});
   });
   (state.funds||[]).filter(function(f){ return f.open !== false && !f.voluntary && inYear(f.date, vy); }).forEach(function(f){
     var h = hijriParts(f.date), fp = fundPaid(state, memberId, f.id);
-    items.push({kind:"fund", fundId:f.id, year:h.year, inst:0, label:f.name, sort:(h.year||0)*12 + ((h.month||1)-1) + 0.6, due:(f.amount > 0 ? f.amount : null), paid:fp, open: fp <= 0, future:false});
+    items.push({kind:"fund", fundId:f.id, year:h.year, inst:0, label:f.name, sort:(h.year||0)*12 + ((h.month||1)-1) + 0.6, due:(f.amount > 0 ? f.amount : null), paid:fp, open: (f.date||"") <= todayISO() && fp <= 0, future:(f.date||"") > todayISO()});
   });
   (state.graveCases||[]).filter(function(c){ return !c.closed && inYear(c.date, vy); }).forEach(function(c){
     var h = hijriParts(c.date), gc = graveContribution(state, memberId, c.id);
@@ -1541,8 +1551,9 @@ function renderMembersTab(state, ui){
     var info = memberYearInfo(state, m.id, year), cw0 = ui.canWrite !== false;
     var fundCells = yFunds.map(function(f){
       var fp = fundPaid(state, m.id, f.id), can = cw0 && f.open !== false;
-      var cls = fp > 0 ? "paid" : (f.voluntary ? "none" : "unpaid");
-      var txt = fp > 0 ? (f.voluntary ? "دعم" : "مسدد") : (f.voluntary ? "—" : "لم يسدد");
+      var ffut = (f.date||"") > todayISO();
+      var cls = fp > 0 ? "paid" : (f.voluntary || ffut ? "none" : "unpaid");
+      var txt = fp > 0 ? (f.voluntary ? "دعم" : "مسدد") : (f.voluntary ? "—" : (ffut ? "لم يحن" : "لم يسدد"));
       return '<td data-label="' + esc(f.name) + '"><button class="status-btn ' + cls + '" data-action="open-campaign-pay" data-member="' + m.id + '" data-target="f:' + f.id + '" ' + (can ? "" : "disabled") + '>' + txt + (fp > 0 ? '<small>' + fmtMoney(fp) + '</small>' : '') + '</button></td>';
     }).join("");
     var graveCells = yGraves.map(function(c){
@@ -1551,8 +1562,9 @@ function renderMembersTab(state, ui){
     }).join("");
     var campCells = yCamps.map(function(c){
       var pd = campaignPaid(state, m.id, c.id), cw = ui.canWrite !== false;
-      var cls = pd >= c.amount ? "paid" : (pd > 0 ? "partial" : "unpaid");
-      var txt = pd >= c.amount ? "مسدد" : (pd > 0 ? "جزئي" : "لم يسدد");
+      var cfut = (c.date||"") > todayISO();
+      var cls = pd >= c.amount ? "paid" : (pd > 0 ? "partial" : (cfut ? "none" : "unpaid"));
+      var txt = pd >= c.amount ? "مسدد" : (pd > 0 ? "جزئي" : (cfut ? "لم يحن" : "لم يسدد"));
       return '<td data-label="' + esc(c.name) + '"><button class="status-btn ' + cls + '" data-action="open-campaign-pay" data-member="' + m.id + '" data-target="c:' + c.id + '" ' + (cw?"":"disabled") + '>' + txt + (pd >= c.amount ? '<small>' + fmtMoney(pd) + '</small>' : (pd > 0 ? '<small>' + fmtMoney(pd) + ' من ' + fmtMoney(c.amount) + '</small>' : '')) + '</button></td>';
     }).join("");
     return '<tr>' +
@@ -1750,6 +1762,7 @@ function renderItemsCard(state){
       '<div class="field it-f-name"><label>الاسم</label><input class="input" name="name" maxlength="80" placeholder="مثال: دعم عزومة فلان" required></div>' +
       '<div class="field"><label>المبلغ على كل عضو</label><input class="input" name="amount" inputmode="decimal" placeholder="مثال: 100"><span class="hint">للدعم الفردي اتركه فاضي.</span></div>' +
       '<div class="field it-f-date"><label>التاريخ الهجري</label><div class="it-date-in">' + sel("hd", days, today.day) + sel("hm", HIJRI_MONTHS.map(function(x, i){ return [i + 1, x]; }), today.month) + sel("hy", yOpts.map(function(y){ return [y, y + "هـ"]; }), today.year) + '</div></div>' +
+      '<div class="field"><label>التكرار</label>' + sel("rep", [[1, "مرة وحدة"]].concat([2,3,4,5,6,7,8,9,10,11,12].map(function(n){ return [n, "كل شهر لمدة " + n + " أشهر"]; })), 1) + '<span class="hint">للدعم الشهري: ينضاف بند لكل شهر.</span></div>' +
       '<div class="field it-f-note"><label>ملاحظة (اختياري)</label><input class="input" name="note" maxlength="120" placeholder="للقبر مثلاً: والد العضو فلان"></div>' +
       '<div class="field it-f-btn"><button class="btn btn-primary" type="submit">＋ إضافة البند</button></div>' +
     '</form><div class="field-err" id="item-err"></div>' +
@@ -1972,7 +1985,7 @@ function renderModal(state, ui){
     var v = qpValidate(state, m);
     return modalWrap('تسجيل دفعة',
       '<form data-action="save-quickpay" novalidate class="qp-form"><div class="qp-grid"><div class="qp-col qp-col-a">' +
-      '<div class="field"><label>الدفعة عن</label>' +
+      '<div class="field"><label>الدفعة عن <small class="hint">— تقدر تختار أكثر من بند</small></label>' +
         '<div id="qp-targets" class="qp-radios' + (m.touched && v.kind ? ' invalid' : '') + '">' + qpTargetRadios(state, target) + '</div>' +
         '<div class="field-err" id="qp-err-kind">' + (m.touched ? (v.kind||"") : "") + '</div>' +
       '</div>' +
@@ -1985,8 +1998,10 @@ function renderModal(state, ui){
         '<div id="qp-results">' + qpResultsHtml(state, m.q||"", sel) + '</div>' +
       '</div>' +
       '<div id="qp-selbar">' + qpSelBarHtml(state, sel) + '</div>' +
+      '<div id="qp-dup">' + qpDupHtml(state, m) + '</div>' +
       '<div class="field-err" id="qp-err-target">' + (m.touched ? (v.target||"") : "") + '</div>' +
-      '<div class="field" style="margin-top:10px"><label>' + (newc ? 'المبلغ على كل عضو' : (vol ? 'مبلغ الدعم' : 'المبلغ') + (sel.length > 1 ? ' لكل عضو' : '')) + '</label>' +
+      '<div class="field" style="margin-top:10px"><label>' + (newc ? 'المبلغ على كل عضو' : (vol ? 'مبلغ الدعم' : 'المبلغ') + (qpTargets(m).length > 1 ? ' لكل بند' : '') + (sel.length > 1 ? ' لكل عضو' : '')) + '</label>' +
+        (qpTargets(m).length && qpTargets(m).every(function(k){ return qpItemAmount(state, k) > 0; }) ? '<div class="hint">اتركه فاضي ويُسجَّل مبلغ كل بند حسب المحدد له.</div>' : '') +
         '<input class="input' + (m.touched && v.amount ? ' invalid' : '') + '" id="amount-input" data-action="qp-amount" type="text" inputmode="decimal" name="amount" value="' + esc(m.amountRaw||"") + '" placeholder="مثال: 100">' +
         '<div class="field-err" id="qp-err-amount">' + (m.touched ? (v.amount||"") : "") + '</div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + quickAmountChips(state) + '</div></div>' +
@@ -1995,7 +2010,7 @@ function renderModal(state, ui){
         '<span class="hint" id="hijri-preview">' + ((m.date!=null ? m.date : todayISO()) ? 'الموافق: ' + hijriLabel(m.date!=null ? m.date : todayISO()) : '') + '</span>' +
         '<div class="field-err" id="qp-err-date">' + (m.touched ? (v.date||"") : "") + '</div></div>' +
       '<div class="field" style="margin-top:10px"><label>ملاحظة (اختياري)</label><input class="input" name="note" maxlength="120" value="' + esc(m.note||"") + '" data-action="qp-note"></div>' +
-      '<div id="qp-preview">' + qpPreviewHtml(state, sel, v.amountNum, target) + '</div>' +
+      '<div id="qp-preview">' + qpPreviewHtml(state, sel, v.amountNum, target, qpTargets(m)) + '</div>' +
       '</div></div>' +
       '<div class="modal-actions">' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">إلغاء</button>' +
@@ -2081,8 +2096,9 @@ function qpResultsHtml(state, q, sel){
       var st = memberStatus(state, mm.id);
       var sub = st.count > 0 ? ('متأخر: ' + st.late.map(lateText).join("، ")) : (st.ahead > 0 ? ('مقدم: ' + fmtMoney(st.ahead)) : 'مسدد حتى الآن');
       var on = sel.indexOf(mm.id) > -1;
-      return '<button type="button" class="qp-item' + (on ? ' on' : '') + '" data-action="qp-toggle" data-member="' + mm.id + '">' +
-        '<span class="qp-check">' + (on ? '✓' : '') + '</span><span>' + esc(mm.name) + '<small>#' + (mm.seq!=null?mm.seq:"—") + ' · ' + sub + '</small></span></button>';
+      var paidIn = qpTargets(UI.modal || {}).filter(function(k){ var tg = parseTarget(k); return (tg.kind === "period" || tg.kind === "campaign" || tg.kind === "grave" || tg.kind === "fund") && targetRemaining(state, mm.id, tg) <= 0; });
+      return '<button type="button" class="qp-item' + (on ? ' on' : '') + (paidIn.length ? ' paid-in' : '') + '" data-action="qp-toggle" data-member="' + mm.id + '">' +
+        '<span class="qp-check">' + (on ? '✓' : '') + '</span><span>' + esc(mm.name) + (paidIn.length ? ' <em class="ok-tag">مسجّل في ' + (paidIn.length > 1 ? paidIn.length + ' من البنود المختارة' : 'البند المختار') + '</em>' : '') + '<small>#' + (mm.seq!=null?mm.seq:"—") + ' · ' + sub + '</small></span></button>';
     }).join("") + '</div>';
 }
 function qpSelBarHtml(state, sel){
@@ -2100,7 +2116,8 @@ function qpTargetRadios(state, target){
     .map(function(c){ return ['c:' + c.id, c.name + ' (' + fmtMoney(c.amount) + ')']; });
   var curName = campaignNameFor(qpDate(UI.modal || {}));
   var hasCur = (state.campaigns||[]).some(function(c){ return sameHijriMonth(c.date, qpDate(UI.modal || {})); });
-  function o(x){ var on = x[0] === target; return '<label class="qp-radio' + (on ? ' on' : '') + '"><input type="radio" name="target" data-action="qp-target" value="' + esc(x[0]) + '"' + (on ? ' checked' : '') + '><span>' + esc(x[1]) + '</span></label>'; }
+  var picked = qpTargets(UI.modal || {target:target});
+  function o(x){ var on = picked.indexOf(x[0]) > -1; return '<label class="qp-radio qp-multi' + (on ? ' on' : '') + '"><input type="checkbox" name="target" data-action="qp-target" value="' + esc(x[0]) + '"' + (on ? ' checked' : '') + '><span>' + esc(x[1]) + '</span></label>'; }
   var openFunds = (state.funds||[]).filter(function(f){ return f.open; }).sort(function(a,b){ return (b.date||"").localeCompare(a.date||""); });
   var support = camps
     .concat(openFunds.filter(function(f){ return !f.voluntary; }).map(function(f){ return ['f:' + f.id, f.name + (f.amount > 0 ? ' (' + fmtMoney(f.amount) + ')' : '')]; }))
@@ -2140,11 +2157,15 @@ function targetLabel(state, tg){
   return "تلقائي";
 }
 /* التحقق من المدخلات: يرجع رسالة لكل خانة فيها خطأ */
+/* البنود المختارة في نافذة تسجيل الدفعة (تقدر تختار أكثر من بند) */
+function qpTargets(m){ return (m && m.targets && m.targets.length) ? m.targets.slice() : ((m && m.target) ? [m.target] : []); }
+function qpItemAmount(state, key){ return key === "don" ? null : itemAmount(state, key); }
 function qpValidate(state, m){
   var r = {kind:null, amount:null, date:null, target:null, cname:null, amountNum:null, ok:false};
-  var sel = m.selected || [];
+  var sel = m.selected || [], tgs = qpTargets(m);
   var raw = String(m.amountRaw||"").trim().replace(/[٠-٩]/g, function(d){ return "٠١٢٣٤٥٦٧٨٩".indexOf(d); }).replace("٫", ".").replace(/,/g, "");
-  if(!raw) r.amount = "اكتب المبلغ.";
+  var allFixed = tgs.length > 0 && tgs.every(function(k){ return qpItemAmount(state, k) > 0; });
+  if(!raw){ if(!allFixed) r.amount = tgs.length > 1 ? "اكتب المبلغ (أو اختر بنود لها مبلغ محدد)." : "اكتب المبلغ."; }
   else if(!/^\d+(\.\d{1,2})?$/.test(raw)) r.amount = "المبلغ لازم يكون رقم صحيح (مثل 100 أو 150.5).";
   else {
     var n = parseFloat(raw);
@@ -2156,25 +2177,45 @@ function qpValidate(state, m){
   if(!d || !/^\d{4}-\d{2}-\d{2}$/.test(d) || isNaN(new Date(d + "T12:00:00").getTime())) r.date = "اختر تاريخ صحيح.";
   else if(d > todayISO()) r.date = "التاريخ ما يصير في المستقبل.";
   else if(d < "2020-01-01") r.date = "التاريخ قديم جدًا، تأكد منه.";
-  if(!m.target || parseTarget(m.target).kind === "none") r.kind = "اختر الدفعة عن وش (دفعة محرم/رجب أو دعم).";
+  if(!tgs.length || tgs.some(function(k){ return parseTarget(k).kind === "none"; })) r.kind = "اختر الدفعة عن وش (تقدر تختار أكثر من بند).";
   if(m.target === "newc"){ /* announce-only allowed */ }
   else if(!sel.length) r.target = "اختر عضو واحد على الأقل.";
-  else {
-    var tg = parseTarget(m.target);
-    if(tg.kind === "period" || tg.kind === "campaign" || tg.kind === "grave" || tg.kind === "fund"){
+  else if(!r.amount){
+    var dupMsgs = [], overMsgs = [];
+    tgs.forEach(function(k){
+      var tg = parseTarget(k), amt = r.amountNum != null ? r.amountNum : qpItemAmount(state, k);
+      if(tg.kind !== "period" && tg.kind !== "campaign" && tg.kind !== "grave" && tg.kind !== "fund") return;
       var paidAlready = [], over = [];
       sel.forEach(function(id){
         var rem = targetRemaining(state, id, tg);
         var nm = firstName((state.members.find(function(x){ return x.id === id; })||{}).name);
         if(rem <= 0) paidAlready.push(nm);
-        else if(r.amountNum != null && r.amountNum > rem) over.push(nm + " (المتبقي " + fmtMoney(rem) + ")");
+        else if(amt != null && amt > rem) over.push(nm + " (المتبقي " + fmtMoney(rem) + ")");
       });
-      if(paidAlready.length) r.target = (tg.kind === "grave" || tg.kind === "fund" ? "ساهموا في " : "مسددين ") + targetLabel(state, tg) + " من قبل: " + paidAlready.join("، ") + ". شيلهم من التحديد.";
-      else if(over.length) r.amount = "المبلغ أكبر من المتبقي عن " + targetLabel(state, tg) + ": " + over.join("، ") + ".";
-    }
+      if(paidAlready.length) dupMsgs.push(targetLabel(state, tg) + ": " + paidAlready.join("، "));
+      if(over.length) overMsgs.push(targetLabel(state, tg) + ": " + over.join("، "));
+    });
+    if(dupMsgs.length) r.target = "مسددين من قبل — " + dupMsgs.join(" / ") + ". شيلهم من التحديد أو شيل البند.";
+    else if(overMsgs.length) r.amount = "المبلغ أكبر من المتبقي — " + overMsgs.join(" / ") + ".";
   }
   r.ok = !r.kind && !r.amount && !r.date && !r.target && !r.cname;
   return r;
+}
+/* تنبيه فوري: العضو المحدد مسجل من قبل في بند من البنود المختارة (عشان ما ينسجل مرتين) */
+function qpDupList(state, m){
+  var out = [];
+  qpTargets(m).forEach(function(k){
+    var tg = parseTarget(k);
+    if(tg.kind !== "period" && tg.kind !== "campaign" && tg.kind !== "grave" && tg.kind !== "fund") return;
+    (m.selected || []).forEach(function(id){
+      if(targetRemaining(state, id, tg) <= 0){ var mm = state.members.find(function(x){ return x.id === id; }); out.push({id:id, name:mm ? mm.name : "", label:targetLabel(state, tg)}); }
+    });
+  });
+  return out;
+}
+function qpDupHtml(state, m){
+  var d = qpDupList(state, m); if(!d.length) return "";
+  return '<div class="qp-dup">⚠️ <b>تنبيه:</b> ' + d.map(function(x){ return esc(x.name) + ' مسجّل من قبل في «' + esc(x.label) + '»'; }).join("<br>") + '<div class="hint">شيله من التحديد أو شيل البند عشان ما تنسجل الدفعة مرتين.</div></div>';
 }
 function qpShowErrors(){
   if(!UI.modal || UI.modal.type !== "quickpay") return;
@@ -2192,7 +2233,17 @@ function campaignNameFor(iso){
 function qpDate(m){ return (m && m.date) ? m.date : todayISO(); }
 function qpCampaignName(m){ return campaignNameFor(qpDate(m)); }
 function qpSaveLabel(sel){ return sel.length > 1 ? ('حفظ لـ ' + sel.length + ' أعضاء') : 'حفظ'; }
-function qpPreviewHtml(state, sel, amount, target){
+function qpPreviewHtml(state, sel, amount, target, targets){
+  if(targets && targets.length > 1){
+    if(!sel || !sel.length) return "";
+    var rowsP = targets.map(function(k){ var a = amount != null ? amount : qpItemAmount(state, k); return {label:targetLabel(state, parseTarget(k)), a:a}; });
+    if(rowsP.some(function(x){ return !(x.a > 0); })) return "";
+    var per = rowsP.reduce(function(x, r){ return x + r.a; }, 0);
+    return '<div class="qp-preview"><div style="font-weight:600">يُسجَّل ' + rowsP.length + ' بنود' + (sel.length > 1 ? ' لكل واحد من ' + sel.length + ' أعضاء' : '') + ':</div>' +
+      '<ul class="qp-plist">' + rowsP.map(function(x){ return '<li><span>' + esc(x.label) + '</span><b>' + fmtMoney(x.a) + '</b></li>'; }).join("") + '</ul>' +
+      '<div style="font-weight:700">الإجمالي: ' + fmtMoney(per * sel.length) + '</div></div>';
+  }
+  if(targets && targets.length === 1 && amount == null) amount = qpItemAmount(state, targets[0]);
   var tg = parseTarget(target);
   if(tg.kind === "newcampaign"){
     if(!(amount > 0)) return "";
@@ -3074,7 +3125,8 @@ function updateQpPreview(){
   var el = document.getElementById("qp-preview");
   if(!el || !UI.modal) return;
   var v = qpShowErrors();
-  el.innerHTML = qpPreviewHtml(STATE, UI.modal.selected, v ? v.amountNum : null, UI.modal.target);
+  el.innerHTML = qpPreviewHtml(STATE, UI.modal.selected, v ? v.amountNum : null, UI.modal.target, qpTargets(UI.modal));
+  var dw = document.getElementById("qp-dup"); if(dw) dw.innerHTML = qpDupHtml(STATE, UI.modal);
 }
 function onInput(e){
   var action = e.target.getAttribute("data-action");
@@ -3123,7 +3175,9 @@ function onInput(e){
     UI.modal.amountRaw = e.target.value; UI.modal.touched = true; updateQpPreview();
   }
   else if(action === "qp-target"){
-    UI.modal.target = e.target.value; render();
+    var tl = qpTargets(UI.modal), tk = e.target.value, ti = tl.indexOf(tk);
+    if(ti > -1) tl.splice(ti, 1); else tl.push(tk);
+    UI.modal.targets = tl; UI.modal.target = tl[0] || ""; render();
   }
   else if(action === "preview-hijri"){
     if(UI.modal && UI.modal.type === "quickpay"){
@@ -3231,42 +3285,38 @@ function onSubmit(e){
       showToast("تم تفعيل «" + ncName + "»" + (qSel.length ? (" وتسجيل " + qSel.length + " دفعوا") : ""));
       return;
     }
-    if(qTg.kind === "grave"){
-      var gBatch = uid("b"), gCase = qTg.caseId;
-      UI.modal = UI.modal.back || null;
-      doPublish(function(s){
-        s.graveContributions = s.graveContributions || [];
-        qSel.forEach(function(qMember){
-          if(s.graveContributions.some(function(g){ return g.memberId === qMember && g.caseId === gCase; })) return;
-          s.graveContributions.push({id:uid("grv"), batch:gBatch, memberId:qMember, caseId:gCase, amount:qAmount, date:qDate});
-        });
-        s.meta.lastBatch = gBatch;
-        return s;
-      });
-      showToast("تم تسجيل " + fmtMoney(qAmount) + " عن " + qLabel + (qSel.length > 1 ? (" لكل واحد من " + qSel.length + " أعضاء") : (" لـ " + firstName(qName))));
-      return;
-    }
+    var qTargets = qpTargets(UI.modal), qBatch = uid("b");
+    function qAmt(k){ return qAmount != null ? qAmount : qpItemAmount(STATE, k); }
+    var qTotal = qTargets.reduce(function(x, k){ return x + qAmt(k); }, 0);
     UI.modal = UI.modal.back || null;
-    var qBatch = uid("b");
     doPublish(function(s){
       var before = s.payments.length;
-      qSel.forEach(function(qMember){
-        var baseNote = qNote || (qSel.length>1?"تسجيل جماعي":"تسجيل سريع");
-        if(qTg.kind === "period"){
-          s.payments.push({id:uid("pay"), memberId:qMember, year:qTg.year, installment:qTg.inst, amount:qAmount, date:qDate, note:baseNote, type:"دفعة أساسية"});
-        } else if(qTg.kind === "fund"){
-          s.payments.push({id:uid("pay"), memberId:qMember, year:hijriParts(qDate).year, installment:0, fundId:qTg.fundId, amount:qAmount, date:qDate, note:baseNote, type:"بند خاص"});
-        } else if(qTg.kind === "donation"){
-          s.payments.push({id:uid("pay"), memberId:qMember, year:hijriParts(qDate).year, installment:0, amount:qAmount, date:qDate, note:qNote || "تبرع", type:"تبرع"});
-        } else if(qTg.kind === "campaign"){
-          s.payments.push({id:uid("pay"), memberId:qMember, year:hijriParts(((s.campaigns||[]).find(function(c){return c.id===qTg.campaignId;})||{}).date || qDate).year, installment:0, campaignId:qTg.campaignId, amount:qAmount, date:qDate, note:baseNote, type:"دعم إجباري"});
-        }
+      qTargets.forEach(function(k){
+        var tg = parseTarget(k), amt = qAmt(k);
+        qSel.forEach(function(qMember){
+          var baseNote = qNote || (qSel.length > 1 ? "تسجيل جماعي" : "تسجيل سريع");
+          if(tg.kind === "grave"){
+            s.graveContributions = s.graveContributions || [];
+            if(s.graveContributions.some(function(g){ return g.memberId === qMember && g.caseId === tg.caseId; })) return;
+            s.graveContributions.push({id:uid("grv"), batch:qBatch, memberId:qMember, caseId:tg.caseId, amount:amt, date:qDate});
+          } else if(tg.kind === "period"){
+            s.payments.push({id:uid("pay"), memberId:qMember, year:tg.year, installment:tg.inst, amount:amt, date:qDate, note:baseNote, type:"دفعة أساسية"});
+          } else if(tg.kind === "fund"){
+            s.payments.push({id:uid("pay"), memberId:qMember, year:hijriParts(((s.funds||[]).find(function(f){ return f.id === tg.fundId; })||{}).date || qDate).year, installment:0, fundId:tg.fundId, amount:amt, date:qDate, note:baseNote, type:"بند خاص"});
+          } else if(tg.kind === "donation"){
+            s.payments.push({id:uid("pay"), memberId:qMember, year:hijriParts(qDate).year, installment:0, amount:amt, date:qDate, note:qNote || "تبرع", type:"تبرع"});
+          } else if(tg.kind === "campaign"){
+            s.payments.push({id:uid("pay"), memberId:qMember, year:hijriParts(((s.campaigns||[]).find(function(c){return c.id===tg.campaignId;})||{}).date || qDate).year, installment:0, campaignId:tg.campaignId, amount:amt, date:qDate, note:baseNote, type:"دعم إجباري"});
+          }
+        });
       });
       for(var bi = before; bi < s.payments.length; bi++) s.payments[bi].batch = qBatch;
       s.meta.lastBatch = qBatch;
       return s;
     });
-    showToast("تم تسجيل " + fmtMoney(qAmount) + (" عن " + qLabel) + (qSel.length > 1 ? (" لكل واحد من " + qSel.length + " أعضاء") : (" لـ " + firstName(qName))));
+    showToast(qTargets.length > 1
+      ? ("تم تسجيل " + qTargets.length + " بنود بإجمالي " + fmtMoney(qTotal) + (qSel.length > 1 ? (" لكل واحد من " + qSel.length + " أعضاء") : (" لـ " + firstName(qName))))
+      : ("تم تسجيل " + fmtMoney(qTotal) + " عن " + qLabel + (qSel.length > 1 ? (" لكل واحد من " + qSel.length + " أعضاء") : (" لـ " + firstName(qName)))));
   }
   else if(action === "add-campaign"){
     var cName = (data.get("cname")||"").trim();
@@ -3301,17 +3351,28 @@ function onSubmit(e){
     if(!iName) return iFail("اكتب اسم البند.");
     if(iAmtRaw && !(iAmt > 0)) return iFail("المبلغ لازم يكون رقم أكبر من صفر.");
     if(iKind === "camp" && !(iAmt > 0)) return iFail("الدعم على الكل يحتاج مبلغ على كل عضو.");
-    var iDate = hijriToISO(iy, im, idd);
-    if(hijriParts(iDate).month !== im) iDate = hijriToISO(iy, im, 29);
-    var dup = (STATE.campaigns||[]).concat(STATE.funds||[]).concat(STATE.graveCases||[]).some(function(x){ return x.name === iName && hijriParts(x.date).year === iy; });
-    if(dup) return iFail("فيه بند بنفس الاسم في " + iy + "هـ.");
+    var iRep = Math.max(1, Math.min(12, parseInt(data.get("rep"), 10) || 1));
+    if(iKind === "grave") iRep = 1;
+    var iItems = [];
+    for(var ri = 0; ri < iRep; ri++){
+      var rm = (im - 1 + ri) % 12 + 1, ry = iy + Math.floor((im - 1 + ri) / 12);
+      var rd = hijriToISO(ry, rm, Math.min(idd, 29));
+      iItems.push({name: iRep > 1 ? iName + " — " + HIJRI_MONTHS[rm - 1] + " " + ry + "هـ" : iName, date: rd, year: ry});
+    }
+    if(iRep === 1){ var d30 = hijriToISO(iy, im, idd); if(hijriParts(d30).month === im) iItems[0].date = d30; }
+    var allNamed = (STATE.campaigns||[]).concat(STATE.funds||[]).concat(STATE.graveCases||[]);
+    var dupI = iItems.find(function(it){ return allNamed.some(function(x){ return x.name === it.name && hijriParts(x.date).year === it.year; }); });
+    if(dupI) return iFail("فيه بند بنفس الاسم: «" + dupI.name + "».");
     doPublish(function(s){
-      if(enabledYears(s).indexOf(iy) < 0) s.settings.years = enabledYears(s).concat([iy]).sort(function(a,b){ return a-b; });
-      if(iKind === "camp"){ s.campaigns = s.campaigns || []; s.campaigns.push({id:uid("cmp"), name:iName, date:iDate, amount:iAmt}); }
-      else if(iKind === "vol"){ s.funds = s.funds || []; var vf = {id:uid("fnd"), name:iName, date:iDate, open:true, voluntary:true}; if(iAmt > 0) vf.amount = iAmt; s.funds.push(vf); }
-      else { s.graveCases = s.graveCases || []; var gc = {id:uid("case"), name:iName, date:iDate, note:String(data.get("note") || "").trim()}; if(iAmt > 0) gc.amount = iAmt; s.graveCases.push(gc); }
+      iItems.forEach(function(it){
+        if(enabledYears(s).indexOf(it.year) < 0) s.settings.years = enabledYears(s).concat([it.year]).sort(function(a,b){ return a-b; });
+        if(iKind === "camp"){ s.campaigns = s.campaigns || []; s.campaigns.push({id:uid("cmp"), name:it.name, date:it.date, amount:iAmt}); }
+        else if(iKind === "vol"){ s.funds = s.funds || []; var vf = {id:uid("fnd"), name:it.name, date:it.date, open:true, voluntary:true}; if(iAmt > 0) vf.amount = iAmt; s.funds.push(vf); }
+        else { s.graveCases = s.graveCases || []; var gc = {id:uid("case"), name:it.name, date:it.date, note:String(data.get("note") || "").trim()}; if(iAmt > 0) gc.amount = iAmt; s.graveCases.push(gc); }
+      });
       return s;
     });
+    if(iRep > 1){ showToast("تمت إضافة " + iRep + " بنود شهرية لـ «" + iName + "»"); return; }
     showToast("تمت إضافة «" + iName + "»");
   }
   else if(action === "add-year"){
